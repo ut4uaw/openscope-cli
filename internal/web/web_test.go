@@ -502,6 +502,20 @@ func TestPageAndScreenshot(t *testing.T) {
 	}
 }
 
+// The page looks texts up by their English wording: a help text changed in
+// params without its entry in i18n.js would silently fall back to English.
+func TestEveryHelpTextHasATranslation(t *testing.T) {
+	b, err := staticFiles.ReadFile("static/i18n.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range params.All {
+		if p.Help != "" && !bytes.Contains(b, []byte("'"+p.Help+"':")) && !bytes.Contains(b, []byte(`"`+p.Help+`":`)) {
+			t.Errorf("%s: no translation in i18n.js for %q", p.Name, p.Help)
+		}
+	}
+}
+
 func TestNoDeviceAnswersQueuedRequests(t *testing.T) {
 	srv := New(Options{Open: func() (Instrument, error) { return nil, errors.New("no OpenScope found") }})
 	ctx, cancel := context.WithCancel(context.Background())

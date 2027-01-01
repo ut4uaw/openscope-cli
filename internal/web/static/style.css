@@ -133,6 +133,8 @@ button, input, select { font: inherit; color: inherit; }
 .link.ok .lamp { background: var(--run); box-shadow: 0 0 6px var(--run); }
 .link.ok { color: var(--ink); }
 
+.lang { min-height: 30px; padding: 4px 6px; font: 700 13px/1 var(--font-ui); }
+
 .banner {
   background: var(--banner);
   color: var(--banner-ink);
@@ -397,6 +399,7 @@ main, .lower, .all { max-width: 1500px; margin: 0 auto; padding: 22px 28px 0; }
 
 .keygrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
 .keygrid .key { justify-content: flex-start; }
+:lang(uk) .keygrid { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); }
 
 /* ── generator ───────────────────────────────────────────── */
 
@@ -561,6 +564,8 @@ dialog form { margin: 0; }
 
 @media (max-width: 480px) {
   .where { display: none; }
+  .bar { grid-template-columns: 1fr; }
+  .modes { grid-row: auto; }
   .modes .key { flex: 1; padding-left: 6px; padding-right: 6px; }
   .meter-read { padding: 22px 0 14px; }
   .fkeys { grid-template-columns: repeat(3, 1fr); width: 100%; }

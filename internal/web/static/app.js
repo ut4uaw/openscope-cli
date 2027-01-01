@@ -3,6 +3,8 @@
 // device has not reported: keys light up from the state read back, and a
 // blinking amber light is a change still on its way.
 
+import { LANGS, apply, lang, locale, pick, t } from './i18n.js';
+
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
@@ -72,6 +74,8 @@ const sentence = s => {
 };
 const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n);
 const ROWS_PER_DIV = 26; // LCD rows per division, the unit of chN.position
+// A value's text, with on and off in the page's language.
+const valText = v => (v.t === 'on' || v.t === 'off' ? t(v.t) : pretty(v.t));
 const posText = rows => `${rows > 0 ? '+' : rows < 0 ? '−' : ''}${Math.abs(rows / ROWS_PER_DIV).toFixed(1)} div`;
 function fmtVolts(v) {
   const a = Math.abs(v), sign = v > 0 ? '+' : v < 0 ? '−' : '';
@@ -140,12 +144,14 @@ const target = n => pend(n) ?? val(n);
 const meta = n => S.params.get(n);
 const same = (v, want) => v != null && (String(v.v) === want || String(v.n) === want);
 
+const needsMode = m => t('needs {mode} mode', { mode: t(MODE_LABEL[m] ?? m) });
+
 function whyNot(name) {
   const p = meta(name);
-  if (!p) return 'unknown setting';
-  if (!p.writable) return 'reported, not settable';
-  if (!S.link.ok || !S.st) return 'no device';
-  if (p.needs_mode && p.needs_mode !== S.st.mode) return `needs ${MODE_LABEL[p.needs_mode] ?? p.needs_mode} mode`;
+  if (!p) return t('unknown setting');
+  if (!p.writable) return t('reported, not settable');
+  if (!S.link.ok || !S.st) return t('no device');
+  if (p.needs_mode && p.needs_mode !== S.st.mode) return needsMode(p.needs_mode);
   return '';
 }
 
@@ -153,10 +159,10 @@ function setEnabled(el, name) {
   if (el.dataset.title === undefined) el.dataset.title = el.title || '';
   const why = whyNot(name);
   el.disabled = !!why;
-  el.title = why ? [el.dataset.title, `Unavailable: ${why}`].filter(Boolean).join('. ') : el.dataset.title;
+  el.title = why ? [el.dataset.title, t('Unavailable: {why}', { why })].filter(Boolean).join('. ') : el.dataset.title;
 }
 
-const pendText = (name, f = v => v.t) => {
+const pendText = (name, f = valText) => {
   const p = pend(name);
   return p ? ` <span class="pend">→ ${esc(pretty(f(p)))}…</span>` : '';
 };
@@ -217,12 +223,16 @@ function connect() {
 function onHello(h) {
   S.params = new Map(h.params.map(p => [p.name, p]));
   S.buttons = h.buttons;
+  buildAll();
+  renderAll();
+}
+
+function buildAll() {
   buildMeterKeys();
   buildWaveKeys();
   buildDeviceKeys();
   buildSelects();
   buildTable();
-  renderAll();
 }
 
 function onState(st) {
@@ -266,7 +276,7 @@ function onMeter(r) {
 function buildMeterKeys() {
   const p = meta('meter.function');
   $('#meter-funcs').innerHTML = (p?.values ?? []).map(v =>
-    `<button class="key" data-set="meter.function" data-value="${esc(v)}" title="${esc(FUNC_LONG[v] ?? v)}"><i class="led"></i>${esc(FUNC_KEY[v] ?? v)}</button>`).join('');
+    `<button class="key" data-set="meter.function" data-value="${esc(v)}" title="${esc(t(FUNC_LONG[v] ?? v))}"><i class="led"></i>${esc(t(FUNC_KEY[v] ?? v))}</button>`).join('');
 }
 
 function shapePoints(f, w = 52, h = 20, periods = 2, duty = 0.5) {
@@ -284,7 +294,7 @@ function buildWaveKeys() {
   $('#wavegrid').innerHTML = (p?.values ?? []).map(v => {
     const f = SHAPES[v];
     const svg = f ? `<svg viewBox="0 0 52 20" aria-hidden="true"><polyline points="${shapePoints(f)}"/></svg>` : '';
-    return `<button class="key wave" data-set="sg.wave" data-value="${esc(v)}"><i class="led"></i>${svg}<span>${esc(WAVE_LABEL[v] ?? v)}</span></button>`;
+    return `<button class="key wave" data-set="sg.wave" data-value="${esc(v)}"><i class="led"></i>${svg}<span>${esc(t(WAVE_LABEL[v] ?? v))}</span></button>`;
   }).join('');
 }
 
@@ -296,7 +306,7 @@ function buildDeviceKeys() {
 function buildSelects() {
   for (const el of $$('[data-select]')) {
     const p = meta(el.dataset.select);
-    el.innerHTML = (p?.values ?? []).map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+    el.innerHTML = (p?.values ?? []).map(v => `<option value="${esc(v)}">${esc(t(v))}</option>`).join('');
   }
 }
 
@@ -317,14 +327,15 @@ function buildTable() {
   }
   for (const [section, ps] of bySection) {
     const body = document.createElement('tbody');
-    body.innerHTML = `<tr><th colspan="3" scope="colgroup">${esc(SECTION_LABEL[section] ?? section)}</th></tr>` + ps.map(p => {
+    body.innerHTML = `<tr><th colspan="3" scope="colgroup">${esc(t(SECTION_LABEL[section] ?? section))}</th></tr>` + ps.map(p => {
       let editor;
       if (!p.writable) editor = `<span data-show="${esc(p.name)}"></span>`;
       else if (p.kind === 'bool') editor = `<button class="key" data-toggle="${esc(p.name)}"><i class="led"></i><span data-show="${esc(p.name)}"></span></button>`;
       else if (p.kind === 'enum') editor = `<select data-select="${esc(p.name)}" aria-label="${esc(p.name)}">${p.values.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('')}</select>`;
       else editor = `<input data-input="${esc(p.name)}" aria-label="${esc(p.name)}" autocomplete="off" spellcheck="false" inputmode="${p.kind === 'hex' ? 'text' : 'decimal'}"><span data-show-pend="${esc(p.name)}"></span>`;
-      const range = p.min != null ? `${p.kind === 'hex' ? '0x' + p.min.toString(16).padStart(2, '0').toUpperCase() : p.min} to ${p.kind === 'hex' ? '0x' + p.max.toString(16).padStart(2, '0').toUpperCase() : p.max}` : '';
-      const notes = [p.writable ? '' : 'read-only', p.needs_mode ? `needs ${MODE_LABEL[p.needs_mode]} mode` : '', p.unit, p.help || range].filter(Boolean).join('; ');
+      const end = n => (p.kind === 'hex' ? '0x' + n.toString(16).padStart(2, '0').toUpperCase() : n);
+      const range = p.min != null ? t('{a} to {b}', { a: end(p.min), b: end(p.max) }) : '';
+      const notes = [p.writable ? '' : t('read-only'), p.needs_mode ? needsMode(p.needs_mode) : '', t(p.unit), p.help ? t(p.help) : range].filter(Boolean).join('; ');
       return `<tr data-row="${esc(p.name)}" class="${p.writable ? '' : 'muted'}"><td class="name">${esc(p.name)}</td><td class="val">${editor}</td><td class="notes">${esc(notes)}</td></tr>`;
     }).join('');
     tbl.append(body);
@@ -350,8 +361,8 @@ function renderPanels() {
   const known = panels.some(p => p.dataset.for === m);
   for (const p of panels) p.hidden = p.dataset.for !== (known ? m : 'none');
   if (!known || m === 'none') {
-    $('#none-msg').textContent = S.st ? `The device reports a mode this page does not know (${m}).`
-      : S.link.ok ? 'Reading the device…' : 'Waiting for the scope. Plug it in and switch it on; this page connects by itself.';
+    $('#none-msg').textContent = S.st ? t('The device reports a mode this page does not know ({mode}).', { mode: m })
+      : t(S.link.ok ? 'Reading the device…' : 'Waiting for the scope. Plug it in and switch it on; this page connects by itself.');
   }
   drawSoon();
 }
@@ -383,18 +394,18 @@ function renderBindings() {
   for (const el of $$('[data-select]')) {
     const n = el.dataset.select;
     setEnabled(el, n);
-    const t = target(n);
-    if (t && document.activeElement !== el) el.value = String(t.v);
+    const to = target(n);
+    if (to && document.activeElement !== el) el.value = String(to.v);
   }
   for (const el of $$('[data-range]')) {
     const n = el.dataset.range;
     setEnabled(el, n);
-    const t = target(n);
-    if (t && !(performance.now() - (el._touched ?? 0) < 700)) el.value = t.n;
+    const to = target(n);
+    if (to && !(performance.now() - (el._touched ?? 0) < 700)) el.value = to.n;
   }
   for (const el of $$('[data-show]')) {
     const n = el.dataset.show;
-    el.innerHTML = esc(pretty(val(n)?.t ?? 'not reported')) + pendText(n);
+    el.innerHTML = esc(val(n) ? valText(val(n)) : t('not reported')) + pendText(n);
   }
 }
 
@@ -402,11 +413,11 @@ function renderLink() {
   const l = S.link;
   const up = S.streamUp && l.ok;
   $('#link').classList.toggle('ok', up);
-  $('#link-text').textContent = !S.streamUp ? 'Server offline' : l.ok ? 'Connected' : 'No device';
+  $('#link-text').textContent = t(!S.streamUp ? 'Server offline' : l.ok ? 'Connected' : 'No device');
   const banner = $('#banner');
   let msg = '';
-  if (!S.streamUp) msg = 'Lost the connection to openscope web. This page reconnects when the server is back.';
-  else if (!l.ok && l.error && l.error !== 'connecting') msg = sentence(l.error);
+  if (!S.streamUp) msg = t('Lost the connection to openscope web. This page reconnects when the server is back.');
+  else if (!l.ok && l.error && l.error !== 'connecting') msg = sentence(t(l.error));
   banner.hidden = !msg;
   banner.textContent = msg;
   renderWhere();
@@ -415,7 +426,7 @@ function renderLink() {
 
 function renderWhere() {
   const fw = S.status?.fw_version;
-  $('#where').textContent = S.link.port ? (fw ? `${fw} on ${S.link.port}` : S.link.port) : 'looking for the scope';
+  $('#where').textContent = S.link.port ? (fw ? t('{fw} on {port}', { fw, port: S.link.port }) : S.link.port) : t('looking for the scope');
 }
 
 function renderStatus() {
@@ -433,10 +444,10 @@ function renderStatus() {
   $('#battery-fill').setAttribute('width', String(17 * pct / 100));
   b.classList.toggle('low', s.battery_critical || (known && pct < 15));
   b.title = [
-    usb ? 'on USB power: the battery is not measured while USB powers the scope'
-      : known ? `battery ${s.battery_mv} mV` : 'battery not measured yet',
-    s.battery_critical ? 'battery critical' : '',
-    `up ${s.uptime}`, `USB: ${s.usb_tx_stalls} stalls, ${s.usb_heals} self-heals`,
+    usb ? t('on USB power: the battery is not measured while USB powers the scope')
+      : known ? t('battery {mv} mV', { mv: s.battery_mv }) : t('battery not measured yet'),
+    s.battery_critical ? t('battery critical') : '',
+    t('up {time}', { time: s.uptime }), t('USB: {stalls} stalls, {heals} self-heals', { stalls: s.usb_tx_stalls, heals: s.usb_heals }),
   ].filter(Boolean).join(', ');
 }
 
@@ -444,15 +455,15 @@ function renderGenOn() {
   const el = $('#gen-on');
   const on = val('sg.output')?.v === true && S.st?.mode !== 'siggen';
   el.hidden = !on;
-  if (on) el.textContent = `Generator on: ${WAVE_LABEL[val('sg.wave')?.v] ?? ''} ${val('sg.freq')?.t ?? ''}, ${val('sg.amp')?.t ?? ''}`;
+  if (on) el.textContent = t('Generator on: {what}', { what: `${t(WAVE_LABEL[val('sg.wave')?.v] ?? '')} ${val('sg.freq')?.t ?? ''}, ${val('sg.amp')?.t ?? ''}` });
 }
 
 // scope
 
-function splitDiv(t) {
-  const i = t.indexOf('/div');
-  if (i < 0) return [t, ''];
-  return [pretty(t.slice(0, i + 4)), pretty(t.slice(i + 4).trim())];
+function splitDiv(s) {
+  const i = s.indexOf('/div');
+  if (i < 0) return [s, ''];
+  return [pretty(s.slice(0, i + 4)), pretty(t(s.slice(i + 4).trim()))];
 }
 
 function renderScope() {
@@ -474,22 +485,22 @@ function renderScope() {
   // Volts at the probe tip where the firmware can say them (EXP-89), as the
   // LCD's popup; the level and register code otherwise.
   const lvlText = tv ? fmtVolts(tv.n) : lvl ? signed(lvl.n) : '?';
-  $('#head-trig').innerHTML = `Trig ${esc(up('trig.mode'))} ${edge} ${esc(up('trig.source'))} <span class="head-dim">${tv ? '' : 'level '}${esc(lvlText)}</span>` + pendText('trig.level', v => signed(v.n));
-  $('#trig-level').innerHTML = esc(lvl ? lvlText : '--') + pendText('trig.level', v => `level ${signed(v.n)}`);
-  $('#trig-code').textContent = lvl && code ? (tv ? `level ${signed(lvl.n)}, code ${code.t}` : `code ${code.t}, no volts on this range`) : '';
+  $('#head-trig').innerHTML = `${esc(t('Trig'))} ${esc(up('trig.mode'))} ${edge} ${esc(up('trig.source'))} <span class="head-dim">${esc(tv ? lvlText : t('level {n}', { n: lvlText }))}</span>` + pendText('trig.level', v => signed(v.n));
+  $('#trig-level').innerHTML = esc(lvl ? lvlText : '--') + pendText('trig.level', v => t('level {n}', { n: signed(v.n) }));
+  $('#trig-code').textContent = lvl && code ? (tv ? t('level {n}, code {code}', { n: signed(lvl.n), code: code.t }) : t('code {code}, no volts on this range', { code: code.t })) : '';
 
   const view = val('view');
-  $('#head-view').textContent = view && view.v !== 'time' ? `device view: ${view.t}` : '';
+  $('#head-view').textContent = view && view.v !== 'time' ? t('device view: {view}', { view: view.t }) : '';
 
   for (let c = 0; c < 2; c++) {
     const text = S.st.vdiv[c];
     const k = text.indexOf(' (');
     const main = k > 0 ? text.slice(0, k) : text;
     const sub = k > 0 ? text.slice(k + 1) : '';
-    $(`[data-vdiv="${c}"]`).textContent = pretty(main);
-    $(`[data-vdiv-sub="${c}"]`).innerHTML = esc(pretty(sub)) + pendText(`ch${c + 1}.vdiv`, v => `range ${v.n}`);
+    $(`[data-vdiv="${c}"]`).textContent = pretty(t(main));
+    $(`[data-vdiv-sub="${c}"]`).innerHTML = esc(pretty(t(sub))) + pendText(`ch${c + 1}.vdiv`, v => t('range {n}', { n: v.n }));
     const pos = val(`ch${c + 1}.position`);
-    $(`[data-pos="${c}"]`).innerHTML = (pos ? posText(pos.n) : 'not reported') + pendText(`ch${c + 1}.position`, v => posText(v.n));
+    $(`[data-pos="${c}"]`).innerHTML = (pos ? posText(pos.n) : esc(t('not reported'))) + pendText(`ch${c + 1}.position`, v => posText(v.n));
   }
   renderView();
   renderScopeMeas();
@@ -517,18 +528,18 @@ function stale(w) {
 function renderScopeMeas() {
   const el = $('#scope-meas');
   if (!S.cap || S.noWave) {
-    el.innerHTML = '<div class="meas stale">No measurements</div>';
+    el.innerHTML = `<div class="meas stale">${esc(t('No measurements'))}</div>`;
     return;
   }
   el.innerHTML = S.cap.waves.map(w => {
     const m = w.meas, st = stale(w);
     return `<div class="meas c${w.channel}${st ? ' stale' : ''}">` +
       `<span>CH${w.channel + 1}</span>` +
-      `<span title="${esc(m.amp_note)}">${esc(pretty(m.amp))}</span>` +
-      `<span title="${esc(m.freq_note)}">${esc(pretty(m.freq))}</span>` +
-      `<span class="dim" title="${esc(m.level_note)}">${esc(pretty(m.level))}</span>` +
-      (m.clipped ? '<span class="clip">Clipped</span>' : '') +
-      (st ? '<span class="dim">previous setting</span>' : '') +
+      `<span title="${esc(t(m.amp_note))}">${esc(pretty(t(m.amp)))}</span>` +
+      `<span title="${esc(t(m.freq_note))}">${esc(pretty(t(m.freq)))}</span>` +
+      `<span class="dim" title="${esc(t(m.level_note))}">${esc(pretty(t(m.level)))}</span>` +
+      (m.clipped ? `<span class="clip">${esc(t('Clipped'))}</span>` : '') +
+      (st ? `<span class="dim">${esc(t('previous setting'))}</span>` : '') +
       '</div>';
   }).join('');
 }
@@ -538,13 +549,13 @@ function tick() {
   let rate = '';
   if (n >= 2 && performance.now() - S.capTimes[n - 1] < 3000) {
     const dt = (S.capTimes[n - 1] - S.capTimes[0]) / 1000;
-    if (dt > 0) rate = `${((n - 1) / dt).toFixed(1)} captures/s`;
+    if (dt > 0) rate = t('{n} captures/s', { n: ((n - 1) / dt).toFixed(1) });
   }
   $('#head-rate').textContent = rate;
   let age = '';
   if (S.st?.mode === 'scope' && !S.noWave && S.capAt && val('running')?.v !== false) {
     const s = (Date.now() - S.capAt) / 1000;
-    if (s > 2) age = `no new capture for ${Math.round(s)} s`;
+    if (s > 2) age = t('no new capture for {n} s', { n: Math.round(s) });
   }
   $('#head-age').textContent = age;
 }
@@ -553,7 +564,7 @@ function tick() {
 
 function renderMeterSide() {
   const fn = val('meter.function')?.v;
-  $('#meter-func').textContent = FUNC_LONG[fn] ?? '';
+  $('#meter-func').textContent = t(FUNC_LONG[fn] ?? '');
 }
 
 function renderMeter() {
@@ -565,10 +576,10 @@ function renderMeter() {
   $('#meter-unit').textContent = r.unit;
   const flags = [];
   if (r.ac) flags.push('<span class="flag">AC</span>');
-  if (r.autorange) flags.push('<span class="flag">Auto</span>');
-  if (r.hold) flags.push('<span class="flag">Hold</span>');
-  if (val('meter.rel')?.v === true) flags.push('<span class="flag">Rel</span>');
-  if (r.result !== 'normal') flags.push(`<span class="flag warn">${esc(sentence(r.result))}</span>`);
+  if (r.autorange) flags.push(`<span class="flag">${esc(t('Auto'))}</span>`);
+  if (r.hold) flags.push(`<span class="flag">${esc(t('Hold'))}</span>`);
+  if (val('meter.rel')?.v === true) flags.push(`<span class="flag">${esc(t('Rel'))}</span>`);
+  if (r.result !== 'normal') flags.push(`<span class="flag warn">${esc(sentence(t(r.result)))}</span>`);
   $('#meter-flags').innerHTML = flags.join('');
 
   const h = S.mhist;
@@ -577,13 +588,13 @@ function renderMeter() {
     let lo = Infinity, hi = -Infinity, sum = 0;
     for (const x of h) { lo = Math.min(lo, x); hi = Math.max(hi, x); sum += x; }
     const u = esc(r.unit);
-    stats = `<span>Min<b>${sig(lo)} ${u}</b></span><span>Max<b>${sig(hi)} ${u}</b></span><span>Average<b>${sig(sum / h.length)} ${u}</b></span><span>Readings<b>${h.length}</b></span>`;
+    stats = `<span>${esc(t('Min'))}<b>${sig(lo)} ${u}</b></span><span>${esc(t('Max'))}<b>${sig(hi)} ${u}</b></span><span>${esc(t('Average'))}<b>${sig(sum / h.length)} ${u}</b></span><span>${esc(t('Readings'))}<b>${h.length}</b></span>`;
   }
-  $('#meter-stats').innerHTML = stats + `<span>Update<b>#${r.update_count}</b></span>`;
+  $('#meter-stats').innerHTML = stats + `<span>${esc(t('Update'))}<b>#${r.update_count}</b></span>`;
   const first = S.mlog[0]?.at;
   $('#meter-log-note').textContent = S.mlog.length
-    ? `${S.mlog.length} reading${S.mlog.length === 1 ? '' : 's'} since ${first.toLocaleTimeString()}. The device's raw BCD is kept next to each value.`
-    : 'No readings yet.';
+    ? t(`{n} reading${S.mlog.length === 1 ? '' : 's'} since {time}. The device's raw BCD is kept next to each value.`, { n: S.mlog.length, time: first.toLocaleTimeString(locale()) })
+    : t('No readings yet.');
   $('#meter-save').disabled = !S.mlog.length;
   $('#meter-clear').disabled = !S.mlog.length;
 }
@@ -595,20 +606,20 @@ function renderGen() {
   const wave = val('sg.wave')?.v;
   const on = val('sg.output')?.v === true;
   const gs = $('#gen-state');
-  gs.textContent = on ? 'ON' : 'OFF';
+  gs.textContent = t(on ? 'ON' : 'OFF');
   gs.classList.toggle('stop', !on);
-  $('#gen-wave').innerHTML = esc(WAVE_LABEL[wave] ?? wave ?? '') + pendText('sg.wave', v => WAVE_LABEL[v.v] ?? v.t);
+  $('#gen-wave').innerHTML = esc(t(WAVE_LABEL[wave] ?? wave ?? '')) + pendText('sg.wave', v => t(WAVE_LABEL[v.v] ?? v.t));
   const act = val('sg.freq.actual');
-  $('#gen-actual').textContent = on && act && act.n > 0 ? `the timer produces ${act.t}` : '';
+  $('#gen-actual').textContent = on && act && act.n > 0 ? t('the timer produces {f}', { f: act.t }) : '';
   $('#gen-freq').innerHTML = esc(val('sg.freq')?.t ?? '--') + pendText('sg.freq');
   $('#gen-amp').innerHTML = esc(val('sg.amp')?.t ?? '--') + pendText('sg.amp');
   $('#gen-duty').innerHTML = esc(val('sg.duty')?.t ?? '--') + pendText('sg.duty');
   $('#gen-duty-read').hidden = !DUTY_WAVES.has(wave);
   $('#amp-val').innerHTML = esc(val('sg.amp')?.t ?? '--') + pendText('sg.amp');
   $('#duty-val').innerHTML = esc(val('sg.duty')?.t ?? '--') + pendText('sg.duty');
-  $('#out-text').textContent = on ? 'Output on' : 'Output off';
+  $('#out-text').textContent = t(on ? 'Output on' : 'Output off');
   const duty = $('[data-range="sg.duty"]');
-  if (!DUTY_WAVES.has(wave)) { duty.disabled = true; duty.title = 'Duty applies to square and sawtooth'; }
+  if (!DUTY_WAVES.has(wave)) { duty.disabled = true; duty.title = t('Duty applies to square and sawtooth'); }
   const fi = $('#freq-input');
   if (document.activeElement !== fi) fi.value = val('sg.freq') ? sig(val('sg.freq').n, 7) : '';
   fi.disabled = !!whyNot('sg.freq');
@@ -632,7 +643,7 @@ function renderTable() {
   const unk = S.st?.unknown ?? [];
   const note = $('#unknown-keys');
   note.hidden = !unk.length;
-  note.textContent = unk.length ? `The firmware also reports ${unk.length} key${unk.length === 1 ? '' : 's'} this tool does not know (${unk.join(' ')}); a newer openscope-cli may show them.` : '';
+  note.textContent = unk.length ? t(`The firmware also reports {n} key${unk.length === 1 ? '' : 's'} this tool does not know ({keys}); a newer openscope-cli may show them.`, { n: unk.length, keys: unk.join(' ') }) : '';
 }
 
 // ─── drawing ─────────────────────────────────────────────────────────
@@ -817,7 +828,7 @@ function drawScope() {
   const msg = $('#scope-msg'), readout = $('#scope-readout');
   const reason = S.noWave || (!S.cap ? 'Waiting for the first capture.' : '');
   msg.hidden = !reason;
-  msg.textContent = reason ? sentence(reason) : '';
+  msg.textContent = reason ? sentence(t(reason)) : '';
   if (reason) { readout.hidden = true; return; }
 
   const waves = S.cap.waves;
@@ -866,7 +877,7 @@ function drawScope() {
   ctx.fillStyle = 'rgba(211,220,227,0.35)';
   ctx.fillRect(Math.round(x), 0, Math.max(1, d), H);
   const idx = Math.round(s0 + hv * (e0 - s0 - 1));
-  let when = `sample ${idx}`;
+  let when = t('sample {n}', { n: idx });
   if (ref.time_ordered && ref.sample_rate_hz > 0) when = `t ${fmtSec((idx - 512) / ref.sample_rate_hz)}`;
   const parts = [`<span>${esc(when)}</span>`];
   let counts = false;
@@ -877,7 +888,7 @@ function drawScope() {
     if (v === false) counts = true;
     parts.push(`<span class="r-c${w.channel}">CH${w.channel + 1} ${v === false ? w.data[i] : fmtVolts(v)}</span>`);
   }
-  if (counts) parts.push('<span class="r-dim">counts</span>');
+  if (counts) parts.push(`<span class="r-dim">${esc(t('counts'))}</span>`);
   readout.innerHTML = parts.join(' ');
   readout.hidden = false;
 }
@@ -901,7 +912,7 @@ function drawMeter() {
   }
   const h = S.mhist;
   if (h.length < 2) {
-    const why = S.meter && S.meter.result !== 'normal' ? `Only readings in range are charted (this one is ${S.meter.result}).` : 'The chart fills as readings arrive.';
+    const why = S.meter && S.meter.result !== 'normal' ? t('Only readings in range are charted (this one is {result}).', { result: t(S.meter.result) }) : t('The chart fills as readings arrive.');
     label(ctx, why, W / 2, H / 2, C.dim, d, 'center', 'middle');
     return;
   }
@@ -942,7 +953,7 @@ function drawGen() {
   }
   label(ctx, '3 V', 4 * d, top - 10 * d, C.dim, d);
   label(ctx, '0 V', 4 * d, bot + 3 * d, C.dim, d);
-  label(ctx, 'sketch of the shape, not a capture', W - 4 * d, bot + 3 * d, C.dim, d, 'right');
+  label(ctx, t('sketch of the shape, not a capture'), W - 4 * d, bot + 3 * d, C.dim, d, 'right');
 
   const wave = target('sg.wave')?.v, f = SHAPES[wave];
   const amp = target('sg.amp')?.n ?? 0;
@@ -995,16 +1006,19 @@ function saveMeterLog() {
 
 // ─── screenshot and device keys ──────────────────────────────────────
 
+function renderShot() {
+  const btn = $('#shot');
+  btn.disabled = S.shot.busy;
+  btn.textContent = t(S.shot.busy ? 'Taking screenshot…' : 'Take screenshot');
+}
+
 async function takeShot() {
   if (S.shot.busy) return;
   S.shot.busy = true;
-  const btn = $('#shot');
-  btn.disabled = true;
-  btn.textContent = 'Taking screenshot…';
+  renderShot();
   const r = await api('api/screenshot', { scale: 2 });
   S.shot.busy = false;
-  btn.disabled = false;
-  btn.textContent = 'Take screenshot';
+  renderShot();
   if (!r) return;
   const blob = await r.blob();
   if (S.shot.url) URL.revokeObjectURL(S.shot.url);
@@ -1034,11 +1048,38 @@ async function press(button, el) {
 let toastTimer = 0;
 function toast(msg, ok = true) {
   const el = $('#status');
-  el.textContent = sentence(msg);
+  el.textContent = sentence(t(msg));
   el.classList.toggle('err', !ok);
   el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), ok ? 3500 : 8000);
+}
+
+// ─── language ────────────────────────────────────────────────────────
+
+// Everything on the page is a text in index.html or rendered from S, so a
+// switch needs no reload and loses nothing: not the meter log, not the trace.
+function setLang(l) {
+  apply(l);
+  $('#lang').value = lang();
+  if (S.params.size) buildAll();
+  renderPanels();
+  renderLink();
+  renderStatus();
+  renderShot();
+  renderMeter();
+  renderAll();
+  tick();
+}
+
+function buildLang() {
+  const el = $('#lang');
+  el.innerHTML = Object.entries(LANGS).map(([k, name]) => `<option value="${k}" lang="${k}">${esc(name)}</option>`).join('');
+  el.addEventListener('change', () => {
+    store.set('lang', el.value);
+    setLang(el.value);
+    el.blur(); // keep shortcuts working
+  });
 }
 
 // ─── input ───────────────────────────────────────────────────────────
@@ -1144,9 +1185,9 @@ function bindInputs() {
   // The live view's keys, while nothing that takes typing has focus.
   document.addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey || $('#help').open) return;
-    const t = e.target;
-    if (t.closest?.('input, select, textarea')) return;
-    if (t.closest?.('button, a, summary') && (e.key === ' ' || e.key === 'Enter')) return;
+    const at = e.target;
+    if (at.closest?.('input, select, textarea')) return;
+    if (at.closest?.('button, a, summary') && (e.key === ' ' || e.key === 'Enter')) return;
     const ch = `ch${S.view.sel + 1}`;
     const global = {
       '?': () => $('#help').showModal(),
@@ -1194,9 +1235,9 @@ function start() {
   S.shot.auto = !!store.get('shotAuto', false);
   $('#shot-auto').classList.toggle('on', S.shot.auto);
   bindInputs();
+  buildLang();
   renderView();
-  renderPanels();
-  renderLink();
+  setLang(pick(store.get('lang', null)));
   connect();
   setInterval(tick, 500);
 }

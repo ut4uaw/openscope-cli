@@ -129,6 +129,11 @@ follows the device's mode:
 
   ![The table of every setting, each writable one with its editor](docs/screenshots/web-settings.png)
 
+The page speaks English and Ukrainian: pick the language at the top right. It
+starts in the browser's language and remembers your choice. Setting names,
+their values and units stay as the CLI writes them. The texts are in
+`internal/web/static/i18n.js`.
+
 It works like the live view: the server holds the port, polls the small STATE
 reply, fetches a capture only when the capture generation moves, and leaves the
 device alone while no page is open. Clicks add up while a write is on the wire
